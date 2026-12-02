@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Investigación gratuita de vídeos públicos de YouTube."""
 
 import json
 import subprocess
@@ -48,10 +47,7 @@ def search_youtube(query):
             videos.append({
                 "title": item.get("title"),
                 "channel": item.get("channel") or item.get("uploader"),
-                "url": (
-                    f"https://www.youtube.com/watch?v={video_id}"
-                    if video_id else None
-                ),
+                "url": f"https://www.youtube.com/watch?v={video_id}" if video_id else None,
                 "upload_date": item.get("upload_date"),
                 "view_count": item.get("view_count"),
                 "duration_seconds": item.get("duration"),
@@ -76,10 +72,7 @@ def main():
         all_videos.extend(videos)
 
         if error:
-            errors.append({
-                "query": query,
-                "error": error,
-            })
+            errors.append({"query": query, "error": error})
 
     unique = {}
 
@@ -90,34 +83,48 @@ def main():
 
     videos = list(unique.values())
 
-    videos.sort(
-        key=lambda item: item.get("view_count") or 0,
-        reverse=True,
-    )
+    # Priorizar vídeos con muchas visitas y publicados recientemente.
+    today = datetime.now(timezone.utc).date()
+
+    for video in videos:
+        views = video.get("view_count") or 0
+        date = video.get("upload_date")
+
+        try:
+            published = datetime.strptime(date, "%Y%m%d").date()
+            days_old = max((today - published).days, 0)
+        except (ValueError, TypeError):
+            days_old = 3650
+
+        recency_score = 1 / (1 + days_old / 30)
+        popularity_score = min(views / 100000, 1)
+
+        video["score"] = round(
+            recency_score * 60 + popularity_score * 40, 2
+        )
+
+    videos.sort(key=lambda item: item["score"], reverse=True)
 
     report = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "status": "ok" if videos else "sin_resultados",
         "method": "yt-dlp, búsqueda pública sin API key",
         "video_count": len(videos),
-        "searches": QUERIES,
+        "top_10": videos[:10],
         "videos": videos,
         "errors": errors,
-        "note": (
-            "Los resultados son búsquedas públicas, no un ranking oficial "
-            "de tendencias de YouTube. Las visualizaciones pueden no estar disponibles."
-        ),
+        "note": "Puntuación orientativa: 60% actualidad y 40% visualizaciones. No es un ranking oficial de YouTube."
     }
 
     output_file = OUTPUT / "youtube_research.json"
-
     output_file.write_text(
         json.dumps(report, ensure_ascii=False, indent=2),
-        encoding="utf-8",
+        encoding="utf-8"
     )
 
     print(f"Informe creado: {output_file}")
     print(f"Vídeos encontrados: {len(videos)}")
+    print("Top 10 seleccionados correctamente.")
 
 
 if __name__ == "__main__":
