@@ -24,11 +24,15 @@ jobs:
       - name: Descubrir temas
         run: python topic_discovery.py
 
+      - name: Generar informe semanal
+        run: python report_generator.py
+
       - name: Guardar informes
         uses: actions/upload-artifact@v4
         with:
-          name: youtube-research
+          name: historia-ai-informes
           path: |
             output/youtube_research.json
             output/discovered_topics.json
+            output/informe_semanal.md
           retention-days: 14
