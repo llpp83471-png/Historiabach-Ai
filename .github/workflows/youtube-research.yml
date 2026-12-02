@@ -40,6 +40,9 @@ jobs:
       - name: Analizar tendencias
         run: python trend_analyzer.py
 
+              - name: Analizar tendencias por temas
+        run: python topic_trend_analyzer.py
+
       - name: Guardar historial en GitHub
         run: |
           git config user.name "github-actions[bot]"
