@@ -5,12 +5,17 @@ name: Historia AI - YouTube research
     - cron: '0 17 * * 1'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   research:
     runs-on: ubuntu-latest
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
+        with:
+          persist-credentials: true
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -29,6 +34,17 @@ jobs:
       - name: Generar informe semanal
         run: python report_generator.py
 
+      - name: Actualizar historial
+        run: python history_tracker.py
+
+      - name: Guardar historial en GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add output/history.json
+          git diff --cached --quiet || git commit -m "Actualizar historial de Historia AI"
+          git push
+
       - name: Guardar informes
         uses: actions/upload-artifact@v4
         with:
@@ -37,4 +53,5 @@ jobs:
             output/youtube_research.json
             output/discovered_topics.json
             output/informe_semanal.md
+            output/history.json
           retention-days: 14
