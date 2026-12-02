@@ -27,27 +27,29 @@ def main():
     }
 
     if len(history) < 2:
-        results["message"] = (
-            "Se necesitan al menos dos investigaciones "
-            "para comparar resultados."
-        )
+        results["message"] = "Se necesitan al menos dos investigaciones."
     else:
         previous = history[-2]
         current = history[-1]
 
         old_videos = {
-            video.get("url"): video
-            for video in previous.get("videos", [])
-            if video.get("url")
+            v.get("url"): v
+            for v in previous.get("videos", [])
+            if v.get("url")
         }
 
         new_videos = {
-            video.get("url"): video
-            for video in current.get("videos", [])
-            if video.get("url")
+            v.get("url"): v
+            for v in current.get("videos", [])
+            if v.get("url")
         }
 
         growth = []
+
+        previous_date = datetime.fromisoformat(previous["date"])
+        current_date = datetime.fromisoformat(current["date"])
+
+        days = (current_date - previous_date).total_seconds() / 86400
 
         for url, video in new_videos.items():
             old_video = old_videos.get(url)
@@ -64,8 +66,10 @@ def main():
             old_views = old_video.get("view_count")
             new_views = video.get("view_count")
 
-            if isinstance(old_views, (int, float)) and isinstance(
-                new_views, (int, float)
+            if (
+                isinstance(old_views, (int, float))
+                and isinstance(new_views, (int, float))
+                and days > 0
             ):
                 difference = new_views - old_views
 
@@ -75,11 +79,12 @@ def main():
                     "url": url,
                     "previous_views": old_views,
                     "current_views": new_views,
-                    "views_gained": difference
+                    "views_gained": difference,
+                    "views_per_day": round(difference / days, 2)
                 })
 
         growth.sort(
-            key=lambda video: video["views_gained"],
+            key=lambda v: v["views_per_day"],
             reverse=True
         )
 
@@ -87,9 +92,9 @@ def main():
         results["status"] = "ok"
         results["previous_date"] = previous.get("date")
         results["current_date"] = current.get("date")
+        results["days_between_snapshots"] = round(days, 3)
         results["message"] = (
-            "Comparación de visualizaciones entre las "
-            "dos últimas investigaciones."
+            "Comparación de visualizaciones y crecimiento medio diario."
         )
 
     OUTPUT.mkdir(exist_ok=True)
@@ -101,10 +106,7 @@ def main():
 
     print("Análisis de tendencias terminado.")
     print(f"Vídeos nuevos: {len(results['new_videos'])}")
-    print(
-        "Vídeos con crecimiento analizable: "
-        f"{len(results['videos_with_growth'])}"
-    )
+    print(f"Vídeos comparados: {len(results['videos_with_growth'])}")
 
 
 if __name__ == "__main__":
