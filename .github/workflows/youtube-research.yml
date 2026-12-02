@@ -37,6 +37,9 @@ jobs:
       - name: Actualizar historial
         run: python history_tracker.py
 
+      - name: Analizar tendencias
+        run: python trend_analyzer.py
+
       - name: Guardar historial en GitHub
         run: |
           git config user.name "github-actions[bot]"
@@ -54,4 +57,5 @@ jobs:
             output/discovered_topics.json
             output/informe_semanal.md
             output/history.json
+            output/trends.json
           retention-days: 14
