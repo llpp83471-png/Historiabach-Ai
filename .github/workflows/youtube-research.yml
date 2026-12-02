@@ -11,6 +11,7 @@ permissions:
 jobs:
   research:
     runs-on: ubuntu-latest
+
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
@@ -40,7 +41,7 @@ jobs:
       - name: Analizar tendencias
         run: python trend_analyzer.py
 
-              - name: Analizar tendencias por temas
+      - name: Analizar tendencias por temas
         run: python topic_trend_analyzer.py
 
       - name: Guardar historial en GitHub
@@ -61,4 +62,5 @@ jobs:
             output/informe_semanal.md
             output/history.json
             output/trends.json
+            output/topic_trends.json
           retention-days: 14
