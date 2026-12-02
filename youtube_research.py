@@ -1,49 +1,124 @@
 #!/usr/bin/env python3
-"""Investigación inicial de vídeos de Historia en YouTube."""
+"""Investigación gratuita de vídeos públicos de YouTube."""
 
 import json
-from pathlib import Path
+import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT / "data"
 OUTPUT = ROOT / "output"
 
+QUERIES = [
+    "historia de España explicada",
+    "historia universal documental",
+    "historia antigua curiosidades",
+    "historia contemporánea acontecimientos",
+    "historia para bachillerato",
+]
+
+def search_youtube(query):
+    command = [
+        "yt-dlp",
+        "--dump-single-json",
+        "--flat-playlist",
+        "--no-warnings",
+        "--playlist-end", "10",
+        f"ytsearch10:{query}",
+    ]
+
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=True,
+        )
+
+        data = json.loads(result.stdout)
+        videos = []
+
+        for item in data.get("entries", []):
+            if not item:
+                continue
+
+            video_id = item.get("id")
+
+            videos.append({
+                "title": item.get("title"),
+                "channel": item.get("channel") or item.get("uploader"),
+                "url": (
+                    f"https://www.youtube.com/watch?v={video_id}"
+                    if video_id else None
+                ),
+                "upload_date": item.get("upload_date"),
+                "view_count": item.get("view_count"),
+                "duration_seconds": item.get("duration"),
+                "search_query": query,
+            })
+
+        return videos, None
+
+    except Exception as error:
+        return [], str(error)
+
+
 def main():
-    DATA.mkdir(exist_ok=True)
     OUTPUT.mkdir(exist_ok=True)
 
-    topics_file = DATA / "topics.json"
+    all_videos = []
+    errors = []
 
-    if not topics_file.exists():
-        topics_file = ROOT / "topics.json"
+    for query in QUERIES:
+        print(f"Buscando: {query}")
+        videos, error = search_youtube(query)
+        all_videos.extend(videos)
 
-    topics = json.loads(topics_file.read_text(encoding="utf-8"))
+        if error:
+            errors.append({
+                "query": query,
+                "error": error,
+            })
+
+    unique = {}
+
+    for video in all_videos:
+        key = video.get("url") or video.get("title")
+        if key:
+            unique[key] = video
+
+    videos = list(unique.values())
+
+    videos.sort(
+        key=lambda item: item.get("view_count") or 0,
+        reverse=True,
+    )
 
     report = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "status": "pendiente_de_conectar_youtube_api",
-        "topics": []
+        "status": "ok" if videos else "sin_resultados",
+        "method": "yt-dlp, búsqueda pública sin API key",
+        "video_count": len(videos),
+        "searches": QUERIES,
+        "videos": videos,
+        "errors": errors,
+        "note": (
+            "Los resultados son búsquedas públicas, no un ranking oficial "
+            "de tendencias de YouTube. Las visualizaciones pueden no estar disponibles."
+        ),
     }
 
-    for topic in topics:
-        report["topics"].append({
-            "title": topic["title"],
-            "area": topic["area"],
-            "period": topic["period"],
-            "research_status": "pendiente",
-            "note": "Todavía no se han consultado datos reales de YouTube."
-        })
-
     output_file = OUTPUT / "youtube_research.json"
+
     output_file.write_text(
         json.dumps(report, ensure_ascii=False, indent=2),
-        encoding="utf-8"
+        encoding="utf-8",
     )
 
     print(f"Informe creado: {output_file}")
+    print(f"Vídeos encontrados: {len(videos)}")
+
 
 if __name__ == "__main__":
     main()
-    
-    # Historia AI - fase 2
