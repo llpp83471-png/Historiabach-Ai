@@ -1,7 +1,7 @@
 
 name: Historia AI - YouTube research
 
-on:
+'on':
   workflow_dispatch:
   schedule:
     - cron: '30 16 * * 2'
@@ -31,4 +31,3 @@ jobs:
           name: youtube-research
           path: output/youtube_research.json
           retention-days: 14
-
