@@ -1,7 +1,7 @@
 
 name: Historia AI - YouTube research
 
-on:
+`on`:
   workflow_dispatch:
   schedule:
     - cron: '30 16 * * 2'
