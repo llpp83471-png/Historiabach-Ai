@@ -31,6 +31,3 @@ jobs:
           name: youtube-research
           path: output/youtube_research.json
           retention-days: 14
-
-            push:
-  workflow_dispatch:
