@@ -1,5 +1,4 @@
 
-
 import asyncio
 import json
 import re
@@ -69,7 +68,10 @@ def create_background(title, image_path):
 
     for y in range(height):
         shade = int(20 + (y / height) * 35)
-        draw.line((0, y, width, y), fill=(shade, shade + 12, shade + 35))
+        draw.line(
+            (0, y, width, y),
+            fill=(shade, shade + 12, shade + 35)
+        )
 
     title_font = get_font(76, bold=True)
     small_font = get_font(38, bold=True)
@@ -90,6 +92,7 @@ def create_background(title, image_path):
         radius=25,
         fill=(130, 35, 35)
     )
+
     draw.text(
         (115, 1485),
         "BORRADOR - REVISAR HECHOS",
@@ -130,10 +133,7 @@ def timestamp(seconds):
 
 
 def create_subtitles(sections, duration, subtitle_path):
-    total_chars = sum(
-        len(section)
-        for section in sections
-    ) or 1
+    total_chars = sum(len(section) for section in sections) or 1
 
     current_time = 0
     entries = []
@@ -168,30 +168,40 @@ async def create_voice(text, audio_path):
 
 
 def create_video(image_path, audio_path, subtitle_path, video_path):
+    duration = get_audio_duration(audio_path)
+
     subtitle_filter = (
-        f"subtitles={subtitle_path}:"
-        "force_style='FontName=DejaVu Sans,"
+        "subtitles=filename='"
+        + str(subtitle_path).replace("\\", "/").replace(":", "\\:")
+        + "':force_style='FontName=DejaVu Sans,"
         "FontSize=17,PrimaryColour=&H00FFFFFF,"
         "OutlineColour=&H00000000,Outline=2,"
         "Alignment=2,MarginV=180'"
     )
 
+    command = [
+        "ffmpeg", "-y",
+        "-loop", "1",
+        "-framerate", "30",
+        "-i", str(image_path),
+        "-i", str(audio_path),
+        "-vf", subtitle_filter,
+        "-t", str(duration),
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-crf", "23",
+        "-r", "30",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-ar", "44100",
+        "-movflags", "+faststart",
+        "-shortest",
+        str(video_path)
+    ]
+
     subprocess.run(
-        [
-            "ffmpeg", "-y",
-            "-loop", "1",
-            "-i", str(image_path),
-            "-i", str(audio_path),
-            "-vf", subtitle_filter,
-            "-c:v", "libx264",
-            "-tune", "stillimage",
-            "-c:a", "aac",
-            "-b:a", "128k",
-            "-pix_fmt", "yuv420p",
-            "-shortest",
-            "-movflags", "+faststart",
-            str(video_path)
-        ],
+        command,
         check=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE
@@ -210,6 +220,7 @@ async def main():
 
     for index, item in enumerate(scripts[:3], start=1):
         title = item.get("title", f"Short {index}")
+
         sections = [
             section.get("text", "").strip()
             for section in item.get("script", [])
@@ -238,6 +249,7 @@ async def main():
         create_subtitles(sections, duration, subtitle_path)
 
         print(f"Montando vídeo: {title}")
+
         create_video(
             image_path,
             audio_path,
