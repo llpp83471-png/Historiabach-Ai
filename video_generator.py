@@ -1,4 +1,5 @@
 
+
 import asyncio
 import json
 import re
@@ -7,7 +8,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageOps
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / "output"
@@ -16,6 +17,7 @@ ASSETS_DIR = OUTPUT / "historical_images"
 
 INPUT_FILE = OUTPUT / "shorts_scripts.json"
 VOICE = "es-ES-AlvaroNeural"
+
 WIDTH, HEIGHT = 1080, 1920
 FPS = 30
 
@@ -43,15 +45,97 @@ def get_font(size, bold=False):
     return ImageFont.load_default()
 
 
-def wrap_text(draw, text, font, max_width):
-    words = text.split()
+def find_images(topic, index):
+    prefix = f"{index:02d}_"
+    images = []
+
+    for extension in ("jpg", "jpeg", "png", "webp"):
+        images.extend(ASSETS_DIR.glob(prefix + "*." + extension))
+
+    return sorted(images)[:3]
+
+
+def prepare_image(source, destination, first_scene=False):
+    with Image.open(source) as original:
+        image = ImageOps.exif_transpose(original).convert("RGB")
+        image = ImageOps.fit(
+            image,
+            (WIDTH, HEIGHT),
+            method=Image.Resampling.LANCZOS,
+            centering=(0.5, 0.5)
+        )
+
+    image = ImageEnhance.Color(image).enhance(0.82)
+    image = ImageEnhance.Contrast(image).enhance(1.08)
+
+    overlay = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 75))
+    image = Image.alpha_composite(image.convert("RGBA"), overlay)
+
+    shade = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(shade)
+
+    for y in range(HEIGHT):
+        distance = min(y, HEIGHT - y)
+        alpha = int(65 * (1 - min(distance / 650, 1)))
+        draw.line((0, y, WIDTH, y), fill=(0, 0, 0, alpha))
+
+    image = Image.alpha_composite(image, shade)
+
+    if first_scene:
+        draw = ImageDraw.Draw(image)
+        font = get_font(32, bold=True)
+
+        draw.text(
+            (75, 110),
+            "HISTORIA AI",
+            font=font,
+            fill=(218, 180, 105, 255)
+        )
+
+        draw.line(
+            (75, 165, 310, 165),
+            fill=(218, 180, 105, 220),
+            width=3
+        )
+
+    image.convert("RGB").save(destination, quality=94)
+
+
+def create_fallback(title, destination):
+    image = Image.new("RGB", (WIDTH, HEIGHT), (18, 19, 23))
+    draw = ImageDraw.Draw(image)
+
+    for y in range(HEIGHT):
+        shade = int(15 + 20 * y / HEIGHT)
+        draw.line(
+            (0, y, WIDTH, y),
+            fill=(shade, shade, shade + 5)
+        )
+
+    small_font = get_font(34, bold=True)
+    title_font = get_font(72, bold=True)
+
+    draw.text(
+        (75, 120),
+        "HISTORIA AI",
+        font=small_font,
+        fill=(218, 180, 105)
+    )
+
+    draw.line(
+        (75, 185, 350, 185),
+        fill=(218, 180, 105),
+        width=3
+    )
+
+    words = title.upper().split()
     lines = []
     current = ""
 
     for word in words:
-        candidate = f"{current} {word}".strip()
+        candidate = (current + " " + word).strip()
 
-        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width:
+        if draw.textbbox((0, 0), candidate, font=title_font)[2] < 900:
             current = candidate
         else:
             if current:
@@ -61,48 +145,75 @@ def wrap_text(draw, text, font, max_width):
     if current:
         lines.append(current)
 
-    return lines
-
-
-def create_background(title, image_path):
-    image = Image.new("RGB", (WIDTH, HEIGHT))
-    draw = ImageDraw.Draw(image)
-
-    for y in range(HEIGHT):
-        shade = int(20 + (y / HEIGHT) * 35)
-        draw.line(
-            (0, y, WIDTH, y),
-            fill=(shade, shade + 12, shade + 35)
-        )
-
-    title_font = get_font(76, bold=True)
-    small_font = get_font(38, bold=True)
-    warning_font = get_font(34, bold=True)
-
-    draw.text((75, 120), "HISTORIA AI", font=small_font, fill="white")
-    draw.line((75, 195, 1005, 195), fill=(220, 180, 90), width=5)
-
-    lines = wrap_text(draw, title.upper(), title_font, 900)
-    y = 600
+    y = 750
 
     for line in lines:
-        draw.text((75, y), line, font=title_font, fill="white")
-        y += 105
+        draw.text(
+            (75, y),
+            line,
+            font=title_font,
+            fill="white"
+        )
+        y += 100
 
-    draw.rounded_rectangle(
-        (75, 1450, 1005, 1570),
-        radius=25,
-        fill=(130, 35, 35)
+    image.save(destination)
+
+
+def timestamp(seconds):
+    milliseconds = int(seconds * 1000)
+    hours = milliseconds // 3600000
+    minutes = (milliseconds % 3600000) // 60000
+    seconds_part = (milliseconds % 60000) // 1000
+    millis = milliseconds % 1000
+
+    return (
+        f"{hours:02}:{minutes:02}:"
+        f"{seconds_part:02},{millis:03}"
     )
 
-    draw.text(
-        (115, 1485),
-        "BORRADOR - REVISAR HECHOS",
-        font=warning_font,
-        fill="white"
-    )
 
-    image.save(image_path)
+def wrap_subtitle(text, max_chars=32):
+    words = text.split()
+    lines = []
+    current = ""
+
+    for word in words:
+        candidate = (current + " " + word).strip()
+
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            if current:
+                lines.append(current)
+            current = word
+
+    if current:
+        lines.append(current)
+
+    return "\n".join(lines)
+
+
+def create_subtitles(sections, duration, subtitle_path):
+    total_chars = sum(len(section) for section in sections) or 1
+    current_time = 0.0
+    entries = []
+
+    for index, section in enumerate(sections, start=1):
+        segment_duration = duration * len(section) / total_chars
+        end_time = min(duration, current_time + segment_duration)
+
+        entries.append(
+            f"{index}\n"
+            f"{timestamp(current_time)} --> {timestamp(end_time)}\n"
+            f"{wrap_subtitle(section)}\n"
+        )
+
+        current_time = end_time
+
+    subtitle_path.write_text(
+        "\n".join(entries),
+        encoding="utf-8"
+    )
 
 
 def get_audio_duration(audio_path):
@@ -121,62 +232,24 @@ def get_audio_duration(audio_path):
     return float(result.stdout.strip())
 
 
-def timestamp(seconds):
-    milliseconds = int(seconds * 1000)
-    hours = milliseconds // 3600000
-    minutes = (milliseconds % 3600000) // 60000
-    seconds_part = (milliseconds % 60000) // 1000
-    millis = milliseconds % 1000
-
-    return (
-        f"{hours:02}:{minutes:02}:"
-        f"{seconds_part:02},{millis:03}"
-    )
-
-
-def create_subtitles(sections, duration, subtitle_path):
-    total_chars = sum(len(section) for section in sections) or 1
-    current_time = 0
-    entries = []
-
-    for index, section in enumerate(sections, start=1):
-        segment_duration = duration * len(section) / total_chars
-        end_time = min(duration, current_time + segment_duration)
-
-        entries.append(
-            f"{index}\n"
-            f"{timestamp(current_time)} --> {timestamp(end_time)}\n"
-            f"{section}\n"
-        )
-
-        current_time = end_time
-
-    subtitle_path.write_text(
-        "\n".join(entries),
-        encoding="utf-8"
-    )
-
-
 async def create_voice(text, audio_path):
     communicate = edge_tts.Communicate(
         text=text,
         voice=VOICE,
-        rate="+10%",
+        rate="+5%",
         pitch="+2Hz"
     )
 
     await communicate.save(str(audio_path))
 
 
-def find_images(topic, index):
-    images = sorted(
-        ASSETS_DIR.glob(f"{index:02d}_*.jpg")
+def escape_filter_path(path):
+    return (
+        str(path.resolve())
+        .replace("\\", "/")
+        .replace(":", r"\:")
+        .replace("'", r"\'")
     )
-
-    if not images:
-        images = sorted(ASSETS_DIR.glob(f"{index:02d}_*.png"))
-
-    return images[:3]
 
 
 def create_video(image_paths, fallback_path, audio_path,
@@ -187,82 +260,95 @@ def create_video(image_paths, fallback_path, audio_path,
     if not image_paths:
         image_paths = [fallback_path]
 
-    segment_duration = duration / len(image_paths)
+    prepared_images = []
 
-    inputs = []
-    filters = []
+    for index, source in enumerate(image_paths):
+        prepared = VIDEO_DIR / f"{video_path.stem}_escena_{index + 1}.jpg"
 
-    for index, image_path in enumerate(image_paths):
-        inputs.extend([
+        if source != fallback_path:
+            prepare_image(
+                source,
+                prepared,
+                first_scene=(index == 0)
+            )
+        else:
+            prepare_image(
+                source,
+                prepared,
+                first_scene=True
+            )
+
+        prepared_images.append(prepared)
+
+    scene_duration = duration / len(prepared_images)
+
+    command = ["ffmpeg", "-y"]
+
+    for image in prepared_images:
+        command.extend([
             "-loop", "1",
             "-framerate", str(FPS),
-            "-t", str(segment_duration),
-            "-i", str(image_path)
+            "-t", f"{scene_duration:.3f}",
+            "-i", str(image)
         ])
 
-        input_number = index
+    command.extend(["-i", str(audio_path)])
 
+    filters = []
+
+    for index in range(len(prepared_images)):
         filters.append(
-            f"[{input_number}:v]"
-            f"scale={WIDTH}:{HEIGHT}:"
-            "force_original_aspect_ratio=increase,"
-            f"crop={WIDTH}:{HEIGHT},"
-            "setsar=1,"
-            f"zoompan=z='min(zoom+0.0008,1.12)':"
+            f"[{index}:v]"
+            f"zoompan="
+            f"z='min(zoom+0.00025,1.08)':"
             f"x='iw/2-(iw/zoom/2)':"
             f"y='ih/2-(ih/zoom/2)':"
-            f"d={max(1, int(segment_duration * FPS))}:"
+            f"d=1:"
             f"s={WIDTH}x{HEIGHT}:fps={FPS},"
-            f"trim=duration={segment_duration},"
+            f"trim=duration={scene_duration:.3f},"
             f"setpts=PTS-STARTPTS"
             f"[v{index}]"
         )
 
-    concat_inputs = "".join(
+    joined = "".join(
         f"[v{index}]"
-        for index in range(len(image_paths))
+        for index in range(len(prepared_images))
     )
 
     filters.append(
-        f"{concat_inputs}concat=n={len(image_paths)}:v=1:a=0[base]"
+        f"{joined}"
+        f"concat=n={len(prepared_images)}:v=1:a=0[base]"
     )
 
-    subtitle_path_filter = (
-        str(subtitle_path)
-        .replace("\\", "/")
-        .replace(":", "\\:")
-        .replace("'", "\\'")
-    )
+    subtitle_filter = escape_filter_path(subtitle_path)
 
     filters.append(
-        "[base]subtitles=filename='"
-        + subtitle_path_filter
-        + "':force_style='FontName=DejaVu Sans,"
-        "FontSize=18,PrimaryColour=&H00FFFFFF,"
-        "OutlineColour=&H00000000,Outline=3,"
-        "Bold=1,Alignment=2,MarginV=220'[outv]"
+        f"[base]subtitles=filename='{subtitle_filter}':"
+        "force_style='FontName=DejaVu Sans,"
+        "FontSize=22,PrimaryColour=&H00FFFFFF,"
+        "OutlineColour=&H00101010,Outline=4,"
+        "Shadow=1,Bold=1,Alignment=2,"
+        "MarginL=85,MarginR=85,MarginV=260,"
+        "WrapStyle=2'[outv]"
     )
 
-    command = [
-        "ffmpeg", "-y",
-        *inputs,
-        "-i", str(audio_path),
+    command.extend([
         "-filter_complex", ";".join(filters),
         "-map", "[outv]",
-        "-map", f"{len(image_paths)}:a",
-        "-t", str(duration),
+        "-map", f"{len(prepared_images)}:a",
+        "-t", f"{duration:.3f}",
+        "-r", str(FPS),
         "-c:v", "libx264",
         "-preset", "veryfast",
-        "-crf", "23",
-        "-r", str(FPS),
+        "-crf", "22",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
-        "-b:a", "128k",
+        "-b:a", "192k",
         "-ar", "44100",
         "-movflags", "+faststart",
         "-shortest",
         str(video_path)
-    ]
+    ])
 
     subprocess.run(
         command,
@@ -270,6 +356,8 @@ def create_video(image_paths, fallback_path, audio_path,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE
     )
+
+    return prepared_images
 
 
 async def main():
@@ -285,11 +373,19 @@ async def main():
     for index, item in enumerate(scripts[:3], start=1):
         title = item.get("title", f"Short {index}")
 
-        sections = [
-            section.get("text", "").strip()
-            for section in item.get("script", [])
-            if section.get("text", "").strip()
-        ]
+        script_sections = item.get("script", [])
+
+        if isinstance(script_sections, list):
+            sections = [
+                section.get("text", "").strip()
+                for section in script_sections
+                if isinstance(section, dict)
+                and section.get("text", "").strip()
+            ]
+        elif isinstance(script_sections, str):
+            sections = [script_sections.strip()] if script_sections.strip() else []
+        else:
+            sections = []
 
         if not sections:
             print(f"Se omite {title}: no tiene texto.")
@@ -309,15 +405,16 @@ async def main():
 
         duration = get_audio_duration(audio_path)
 
-        create_background(title, fallback_path)
+        create_fallback(title, fallback_path)
         create_subtitles(sections, duration, subtitle_path)
 
-        images = find_images(title, index)
+        topic = item.get("topic", title)
+        images = find_images(topic, index)
 
         print(f"Imágenes encontradas: {len(images)}")
         print(f"Montando vídeo: {title}")
 
-        create_video(
+        prepared = create_video(
             images,
             fallback_path,
             audio_path,
@@ -333,13 +430,14 @@ async def main():
             "duration_seconds": round(duration, 2),
             "voice": VOICE,
             "status": "Pendiente de revisión humana",
-            "warning": "Verificar hechos y licencias antes de publicar."
+            "warning": "Verificar hechos, imágenes y licencias antes de publicar."
         })
 
     report = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "total_videos": len(results),
-        "videos": results
+        "videos": results,
+        "status": "Pendiente de revisión humana"
     }
 
     (OUTPUT / "generated_videos.json").write_text(
