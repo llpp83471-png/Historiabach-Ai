@@ -1,3 +1,4 @@
+
 name: Historia AI - YouTube research
 
 'on':
@@ -44,6 +45,9 @@ jobs:
       - name: Analizar tendencias por temas
         run: python topic_trend_analyzer.py
 
+      - name: Planificar contenidos
+        run: python content_planner.py
+
       - name: Guardar historial en GitHub
         run: |
           git config user.name "github-actions[bot]"
@@ -63,4 +67,6 @@ jobs:
             output/history.json
             output/trends.json
             output/topic_trends.json
+            output/content_plan.json
+            output/content_plan.md
           retention-days: 14
